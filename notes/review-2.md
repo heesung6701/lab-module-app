@@ -43,3 +43,39 @@
 - `member_discount_rate`는 일반 등급에서도 계산해 컨텍스트에 넣는다(`catalog/context_processors.py:13`). 템플릿이 골드일 때만 쓰므로 화면에는 영향이 없다. 조치 불필요.
 - `catalog/pricing.py:8`은 `MEMBER_DISCOUNT_RATES[tier]`로 읽는다. 세션의 등급은 `set_tier`가 `TIERS`로 거르므로 지금은 KeyError가 날 경로가 없다(추측: 다른 경로로 `member_tier`가 들어오는지는 전부 확인하지 못했다).
 - 홈 · 픽업 예약 화면의 배너는 테스트가 없다. `CONTRACT-2.md`에서 「상세로 갈음」으로 이미 기록한 사항이다.
+
+---
+
+# 두 번째 리뷰 (requesting-code-review)
+
+범위: `baseline-2` ~ `fixed-2`(`1deb08f` ~ `a980935`). 명세는 `docs/request-2.md` · `docs/rules-2.md` · `harness/CONTRACT-2.md`, 규칙은 `CLAUDE.md`로 봤다(이슈 트래커 없음). 리뷰 담당이 스킬을 다시 부르지 않고 직접 리뷰했다.
+
+## 결론
+
+**병합 가능: Yes.** Critical 없음, Important 없음.
+
+## 필수 수정 (Critical · Important)
+
+없음.
+
+## 참고
+
+- **범위:** `git diff --stat baseline-2 fixed-2`의 앱 코드 변경은 승인한 5개(`catalog/pricing.py` 새 파일 · `catalog/shop_views.py` · `catalog/templatetags/member.py` · `catalog/context_processors.py` · `templates/partials/header_extra.html`)뿐이다. 나머지는 `notes/FEATURE_MAP.md` · `notes/review-2.md`라 위반이 아니다. `catalog/tests` · `harness` · `bakery` · `docs` 변경은 0이다.
+- **업무 규칙:**
+  - P1: `pricing.py:13`의 `if not rate: return price`로 일반 등급은 정가를 쓴다. 기존 일반 분기와 같은 결과다.
+  - P2: `price * (100 - rate) // 100`에서 10원 미만을 버린다(`pricing.py:16-17`). 상세 · 장바구니 · 주문 · 목록 필터가 모두 이 함수를 부른다.
+  - P3: 뷰의 `unit_price * quantity`와 합계 로직은 그대로다.
+  - P4: 컨텍스트 프로세서가 `member_discount_rate`를 넘기고 배너가 `{{ member_discount_rate }}%`를 쓴다.
+- **제약:** 제약 1(설정을 읽는 곳은 `pricing.py:8` 하나, grep 확인) · 제약 2(뷰 · 템플릿에 `0.9` · `10%` · `% 10` 없음) · 제약 3(`bakery/settings.py` 변경 없음) · 제약 4(표시 템플릿 · 금액 형식 그대로)를 모두 지켰다.
+- **바뀐 줄:** 원인에 직접 관련된 것뿐이다. 쓰지 않게 된 import(`Decimal` · `ROUND_HALF_UP` · `settings`)만 정리했다. 테스트 데이터에 맞춘 분기나 상수가 없다.
+- **동작 변화:** 골드 장바구니 단가 3,920 → 3,910, 합계 7,840 → 7,820만 바뀐다. `analysis-2.md`가 예고한 변화다.
+- **Minor 1:** `catalog/context_processors.py:13`은 일반 등급에서도 할인율(0)을 계산한다. 화면 영향은 없다. 조치 불필요.
+- **Minor 2:** `pricing.py:8`은 알 수 없는 등급이면 KeyError가 난다. 원래 코드(상세 · 필터)와 같은 동작이다. 추측: `set_tier`가 `TIERS`로 거르므로 현재 경로로는 닿지 않는다(다른 경로로 세션 값이 들어오는지는 전부 확인하지 못했다).
+- **잘된 점:** 설정 읽기와 끝자리 처리를 한 모듈로 모아 뷰가 필터를 거꾸로 가져다 쓰지 않는 방법 A 구조다. docstring이 규칙 번호를 가리킨다. 15%로 바꿔도 4,350 → 3,690이 된다.
+- **제쳐 둔 것:** 홈 · 픽업 예약 화면 배너의 테스트 부재(`CONTRACT-2.md`에 「상세로 갈음」으로 기록됨) · `fixed-2` 이후의 문제 3 변경(범위 밖).
+
+## 직접 확인한 것
+
+- 읽은 파일: `.claude/skills/requesting-code-review/` · `CLAUDE.md` · `harness/CONTRACT-2.md` · `docs/request-2.md` · `docs/rules-2.md` · `notes/analysis-2.md`(일부) · `notes/review-2.md` · `bakery/settings.py:69`.
+- 실행한 명령: `git diff baseline-2 fixed-2 -- catalog templates`, `git diff --stat baseline-2 fixed-2`, `grep -rn "0\.9\|10%\|MEMBER_DISCOUNT" catalog templates`(테스트 제외), `.venv/bin/python harness/check.py 2`.
+- `check.py 2` 결과: 회귀 4/4 · 재현 3/3 · `test_2_ids` 6/6. `check.py 2 --label after`와 `check.py all`은 돌리지 않았다(`[범위]` 통과는 앞의 `review-diff` 기록으로 갈음).
